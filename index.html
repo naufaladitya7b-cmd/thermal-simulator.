@@ -1,0 +1,458 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Redmi A3 Thermal 3D</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#080b12;color:white;
+ font-family:Arial,sans-serif;
+}
+header{text-align:center;padding:17px}
+h2{color:#ff7040;margin:5px}
+small{color:#8994a5}
+#scene{
+ width:100%;height:440px;
+ position:relative;background:radial-gradient(#202a39,#080b12);
+ overflow:hidden;
+}
+canvas{display:block}
+#temp{
+ position:absolute;top:12px;left:15px;
+ font-size:32px;font-weight:bold;
+ color:#ff794c;pointer-events:none;
+}
+#status{
+ position:absolute;top:55px;left:16px;
+ font-size:12px;color:#51e7a2;
+ pointer-events:none;
+}
+.panel{
+ margin:13px;padding:17px;
+ background:#151c28;border:1px solid #293344;
+ border-radius:15px;
+}
+input{width:100%;accent-color:#ff633c}
+.stats{display:flex;justify-content:space-between;
+ font-size:12px;color:#aab3c1}
+button{
+ width:100%;padding:14px;
+ background:#ff633c;color:white;
+ border:0;border-radius:10px;
+ font-weight:bold;margin-top:10px;
+}
+#warning{
+ display:none;text-align:center;
+ color:#ff493e;font-weight:bold;
+ margin-top:10px;animation:blink .5s infinite alternate;
+}
+@keyframes blink{to{opacity:.25}}
+footer{text-align:center;padding:15px;color:#788394;font-size:11px}
+</style>
+</head>
+<body>
+
+<header>
+<h2>THERMAL SIMULATOR 3D</h2>
+<small>REDMI A3 • REAR VIEW • EXPLODED VIEW</small>
+</header>
+
+<div id="scene">
+<div id="temp">25°C</div>
+<div id="status">● NORMAL</div>
+</div>
+
+<div class="panel">
+<div class="stats">
+<span>DEVICE TEMPERATURE</span>
+<span>25°C – 150°C</span>
+</div>
+<input id="slider" type="range"
+min="25" max="150" value="25">
+<div class="stats">
+<span>25°C</span><span>150°C</span>
+</div>
+<div id="warning">⚠ CRITICAL OVERHEATING!</div>
+<button onclick="explode()">FORCE EXPLODE (VISUAL)</button>
+<button onclick="reset()">RESET DEVICE</button>
+</div>
+
+<div class="panel">
+<b>3D COMPONENT STATUS</b>
+<p id="componentStatus" style="color:#51e7a2">
+All components assembled
+</p>
+<small>Drag to rotate the phone. Pinch to zoom.</small>
+</div>
+
+<footer>
+VISUAL SIMULATION ONLY • NO REAL DEVICE HEATING
+</footer>
+
+<script type="module">
+import * as THREE from
+'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+
+import {OrbitControls} from
+'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js';
+
+import {RoundedBoxGeometry} from
+'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/geometries/RoundedBoxGeometry.js';
+
+const sceneElement=document.getElementById("scene");
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x080b12);
+
+const camera=new THREE.PerspectiveCamera(
+45,sceneElement.clientWidth/sceneElement.clientHeight,.1,100
+);
+camera.position.set(0,0,8);
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(sceneElement.clientWidth,sceneElement.clientHeight);
+renderer.shadowMap.enabled=true;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+sceneElement.appendChild(renderer.domElement);
+
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true;
+controls.minDistance=4;
+controls.maxDistance=13;
+
+scene.add(new THREE.AmbientLight(0xffffff,2));
+
+const light=new THREE.DirectionalLight(0xffffff,3);
+light.position.set(3,5,8);
+scene.add(light);
+
+const redLight=new THREE.PointLight(0xff3900,0,8);
+redLight.position.set(0,0,2);
+scene.add(redLight);
+
+function rounded(w,h,d,color,r=.12){
+ const mesh=new THREE.Mesh(
+ new RoundedBoxGeometry(w,h,d,5,r),
+ new THREE.MeshStandardMaterial({
+ color,roughness:.48,metalness:.35
+ })
+ );
+ return mesh;
+}
+
+const phone=new THREE.Group();
+scene.add(phone);
+
+const components=[];
+
+function makeLabel(name){
+ const canvas=document.createElement("canvas");
+ canvas.width=512;canvas.height=100;
+ const ctx=canvas.getContext("2d");
+ ctx.fillStyle="#111b2b";
+ ctx.roundRect(5,5,502,90,18);
+ ctx.fill();
+ ctx.strokeStyle="#ff814b";
+ ctx.lineWidth=5;
+ ctx.stroke();
+ ctx.fillStyle="white";
+ ctx.font="bold 35px Arial";
+ ctx.textAlign="center";
+ ctx.textBaseline="middle";
+ ctx.fillText(name,256,50);
+
+ const texture=new THREE.CanvasTexture(canvas);
+ const sprite=new THREE.Sprite(
+ new THREE.SpriteMaterial({map:texture,transparent:true})
+ );
+ sprite.scale.set(1.3,.26,1);
+ sprite.position.y=.48;
+ return sprite;
+}
+
+function component(name,geometry,material,x,y,z){
+ const group=new THREE.Group();
+ group.position.set(x,y,z);
+
+ const mesh=new THREE.Mesh(geometry,material);
+ mesh.castShadow=true;
+ mesh.receiveShadow=true;
+ group.add(mesh);
+ group.add(makeLabel(name));
+
+ phone.add(group);
+
+ components.push({
+ group,
+ original:new THREE.Vector3(x,y,z),
+ velocity:new THREE.Vector3(),
+ name
+ });
+ return group;
+}
+
+const metal=new THREE.MeshStandardMaterial({
+ color:0x65788b,metalness:.8,roughness:.25
+});
+const green=new THREE.MeshStandardMaterial({
+ color:0x176345,metalness:.3,roughness:.5
+});
+const black=new THREE.MeshStandardMaterial({
+ color:0x182230,metalness:.45,roughness:.3
+});
+const blue=new THREE.MeshStandardMaterial({
+ color:0x243e63,metalness:.4,roughness:.25
+});
+const silver=new THREE.MeshStandardMaterial({
+ color:0xb5c2cc,metalness:.8,roughness:.2
+});
+
+// BACK COVER
+const cover=component(
+"BACK COVER",
+new RoundedBoxGeometry(2.05,4.15,.17,8,.2),
+new THREE.MeshStandardMaterial({
+ color:0x273a4d,metalness:.65,roughness:.3
+}),0,0,.15
+);
+
+// Kamera bulat
+const cameraRing=new THREE.Mesh(
+ new THREE.CylinderGeometry(.34,.34,.12,48),
+ metal
+);
+cameraRing.rotation.x=Math.PI/2;
+cameraRing.position.set(-.68,1.53,.29);
+phone.add(cameraRing);
+
+const lens=new THREE.Mesh(
+ new THREE.CylinderGeometry(.24,.24,.13,48),
+ new THREE.MeshStandardMaterial({
+ color:0x080d18,metalness:.8,roughness:.1
+ })
+);
+lens.rotation.x=Math.PI/2;
+lens.position.set(-.68,1.53,.37);
+phone.add(lens);
+
+const lensGlass=new THREE.Mesh(
+ new THREE.SphereGeometry(.13,32,24),
+ new THREE.MeshStandardMaterial({
+ color:0x174c83,metalness:.9,roughness:.08
+ })
+);
+lensGlass.position.set(-.68,1.53,.44);
+phone.add(lensGlass);
+
+// Flash
+const flash=new THREE.Mesh(
+ new THREE.SphereGeometry(.085,24,24),
+ new THREE.MeshStandardMaterial({
+ color:0xffe6a0,emissive:0xffaa33,emissiveIntensity:.5
+ })
+);
+flash.position.set(-.2,1.53,.29);
+phone.add(flash);
+
+// INTERNAL COMPONENTS
+
+component("BATTERY",
+new RoundedBoxGeometry(1.05,1.85,.12,5,.08),
+silver,0,0,-.05);
+
+component("MOTHERBOARD",
+new RoundedBoxGeometry(1.3,1.15,.1,5,.08),
+green,.15,.9,-.18);
+
+component("PROCESSOR CPU",
+new RoundedBoxGeometry(.42,.42,.1,4,.05),
+metal,.18,.85,-.08);
+
+component("RAM",
+new RoundedBoxGeometry(.6,.18,.08,3,.03),
+black,.2,.35,-.08);
+
+component("DISPLAY",
+new RoundedBoxGeometry(1.75,3.75,.12,5,.12),
+blue,0,0,-.42);
+
+component("SPEAKER",
+new RoundedBoxGeometry(.65,.19,.12,4,.05),
+metal,0,-1.65,-.2);
+
+component("USB PORT",
+new RoundedBoxGeometry(.4,.13,.12,4,.04),
+silver,0,-2.02,-.1);
+
+component("SIM TRAY",
+new RoundedBoxGeometry(.45,.12,.08,3,.03),
+metal,.85,.7,-.1);
+
+component("POWER BUTTON",
+new RoundedBoxGeometry(.12,.48,.13,3,.04),
+silver,1.02,.35,-.05);
+
+component("VOLUME BUTTON",
+new RoundedBoxGeometry(.12,.7,.13,3,.04),
+silver,-1.02,.4,-.05);
+
+component("CAMERA MODULE",
+new THREE.CylinderGeometry(.28,.28,.14,32),
+black,-.68,1.53,-.15);
+
+// Bara api
+const emberGeometry=new THREE.BufferGeometry();
+const emberCount=180;
+const emberPositions=new Float32Array(emberCount*3);
+
+for(let i=0;i<emberCount;i++){
+ emberPositions[i*3]=(Math.random()-.5)*4;
+ emberPositions[i*3+1]=(Math.random()-.5)*5;
+ emberPositions[i*3+2]=Math.random()*2;
+}
+
+emberGeometry.setAttribute(
+"position",
+new THREE.BufferAttribute(emberPositions,3)
+);
+
+const embers=new THREE.Points(
+ emberGeometry,
+ new THREE.PointsMaterial({
+ color:0xff7135,size:.045,transparent:true,
+ opacity:0,blending:THREE.AdditiveBlending
+ })
+);
+scene.add(embers);
+
+let exploded=false;
+let temperature=25;
+let flashTimer=0;
+
+function explode(){
+ if(exploded)return;
+ exploded=true;
+
+ document.getElementById("componentStatus").textContent=
+ "COMPONENTS SEPARATED";
+
+ components.forEach((c,i)=>{
+  c.velocity.set(
+   (Math.random()-.5)*.075,
+   .055+Math.random()*.07,
+   (Math.random()-.5)*.08
+  );
+ });
+}
+
+function reset(){
+ exploded=false;
+ temperature=25;
+ slider.value=25;
+ phone.position.set(0,0,0);
+ phone.rotation.set(0,0,0);
+
+ components.forEach(c=>{
+  c.group.position.copy(c.original);
+  c.group.rotation.set(0,0,0);
+  c.group.visible=true;
+  c.velocity.set(0,0,0);
+ });
+
+ document.getElementById("componentStatus").textContent=
+ "All components assembled";
+
+ update();
+}
+
+const slider=document.getElementById("slider");
+
+function update(){
+ temperature=Number(slider.value);
+ document.getElementById("temp").textContent=
+ temperature+"°C";
+
+ const status=document.getElementById("status");
+ const warning=document.getElementById("warning");
+
+ if(temperature<45){
+  status.textContent="● NORMAL";
+  status.style.color="#51e7a2";
+ }else if(temperature<70){
+  status.textContent="● WARM";
+  status.style.color="#ffb347";
+ }else if(temperature<100){
+  status.textContent="● HOT";
+  status.style.color="#ff814b";
+ }else{
+  status.textContent="● CRITICAL";
+  status.style.color="#ff3939";
+ }
+
+ warning.style.display=temperature>=70?"block":"none";
+
+ const ratio=(temperature-25)/125;
+ redLight.intensity=ratio*4;
+ embers.material.opacity=ratio;
+
+ cover.group.children[0].material.color.setRGB(
+ .15+ratio*.8,
+ .22*(1-ratio),
+ .3*(1-ratio)
+ );
+
+ if(temperature>=150)explode();
+}
+
+slider.addEventListener("input",update);
+
+function animate(){
+ requestAnimationFrame(animate);
+
+ if(exploded){
+  components.forEach(c=>{
+   c.group.position.add(c.velocity);
+   c.velocity.y-=.0018;
+   c.group.rotation.x+=.008;
+   c.group.rotation.y+=.012;
+
+   // Komponen tetap berada dalam area tampilan
+   c.group.position.y=Math.max(c.group.position.y,-3.2);
+  });
+
+  phone.rotation.y+=.001;
+ }
+
+ if(temperature>=70){
+  const p=emberGeometry.attributes.position;
+  for(let i=0;i<emberCount;i++){
+   p.array[i*3+1]+=.025+Math.random()*.025;
+   if(p.array[i*3+1]>3){
+    p.array[i*3+1]=-3;
+   }
+  }
+  p.needsUpdate=true;
+ }
+
+ controls.update();
+ renderer.render(scene,camera);
+}
+
+window.addEventListener("resize",()=>{
+ camera.aspect=sceneElement.clientWidth/
+ sceneElement.clientHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(
+ sceneElement.clientWidth,sceneElement.clientHeight
+ );
+});
+
+update();
+animate();
+</script>
+</body>
+</html>
